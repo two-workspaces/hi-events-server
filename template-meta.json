@@ -4,5 +4,6 @@
   "description": "Event ticketing and event management, a self-hosted Eventbrite alternative",
   "category": "Other",
   "image": "https://raw.githubusercontent.com/two-workspaces/hi-events-server/main/icon.svg",
-  "id": "e5ac9ef1-f2c7-43dc-8b2b-11d1f3757922"
+  "id": "e5ac9ef1-f2c7-43dc-8b2b-11d1f3757922",
+  "published": true
 }
