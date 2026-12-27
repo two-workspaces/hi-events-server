@@ -1,0 +1,235 @@
+{
+  "buckets": {},
+  "services": {
+    "2a9f4ef3-7648-4a4f-b3e6-5b6c54ab1798": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/hi-events-server/main/icon.svg",
+      "name": "Hi.Events",
+      "build": {},
+      "source": {
+        "image": "ghcr.io/two-workspaces/hi-events-server:8af90c9"
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/api/up",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/app/backend/storage/app"
+      },
+      "volumeMounts": {
+        "44e8657e-a9c8-44e1-b22a-036e382ecc2b": {
+          "mountPath": "/app/backend/storage/app"
+        }
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8080": {
+            "port": 8080
+          }
+        },
+        "tcpProxies": {}
+      },
+      "variables": {
+        "ADMIN_EMAIL": {
+          "defaultValue": "admin@example.com",
+          "description": "The email address you sign in with. Put your own here before the first deploy. Read once, at the first start.",
+          "isOptional": false
+        },
+        "ADMIN_PASSWORD": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated password for the first sign-in (12 to 72 characters). Changing it here and redeploying resets a lost password.",
+          "isOptional": false
+        },
+        "ADMIN_NAME": {
+          "defaultValue": "Administrator",
+          "description": "Your name in Hi.Events. Read once, at the first start.",
+          "isOptional": false
+        },
+        "DEFAULT_CURRENCY": {
+          "defaultValue": "USD",
+          "description": "Currency your account starts with, as a code such as EUR or PLN. Each organizer and event can have its own. Read once, at the first start.",
+          "isOptional": false
+        },
+        "DEFAULT_TIMEZONE": {
+          "defaultValue": "UTC",
+          "description": "Time zone your account starts with, such as Europe/Paris. Read once, at the first start.",
+          "isOptional": false
+        },
+        "APP_FRONTEND_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Address of the site, used for ticket links and in emails. With your own domain, put it here, such as https://tickets.example.com.",
+          "isOptional": false
+        },
+        "APP_DISABLE_REGISTRATION": {
+          "defaultValue": "true",
+          "description": "Keep true so that only you and people you invite can sign in to run events. false lets anybody open an organizer account. Buying tickets never needs an account.",
+          "isOptional": false
+        },
+        "MAIL_MAILER": {
+          "defaultValue": "log",
+          "description": "How email is sent: log sends nothing, postmark and ses work on every Railway plan, smtp needs the Pro plan.",
+          "isOptional": false
+        },
+        "MAIL_FROM_ADDRESS": {
+          "description": "Sender address of ticket emails, on a domain your mail service lets you use.",
+          "isOptional": true
+        },
+        "POSTMARK_TOKEN": {
+          "description": "Server token from Postmark, for MAIL_MAILER=postmark.",
+          "isOptional": true
+        },
+        "STRIPE_PUBLIC_KEY": {
+          "description": "Stripe publishable key (pk_...), to take card payments. Free tickets and payment at the door work without Stripe.",
+          "isOptional": true
+        },
+        "STRIPE_SECRET_KEY": {
+          "description": "Stripe secret key (sk_...).",
+          "isOptional": true
+        },
+        "STRIPE_WEBHOOK_SECRET": {
+          "description": "Signing secret (whsec_...) of the Stripe webhook that points at this site; the readme has its address.",
+          "isOptional": true
+        },
+        "APP_KEY": {
+          "defaultValue": "base64:${{secret(42, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}A=",
+          "description": "Generated key that encrypts stored secrets. Keep it: with a new one, saved secrets can't be read.",
+          "isOptional": false
+        },
+        "JWT_SECRET": {
+          "defaultValue": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated key that signs sign-ins. A new one signs everybody out.",
+          "isOptional": false
+        },
+        "DATABASE_URL": {
+          "defaultValue": "${{Postgres.DATABASE_URL}}",
+          "description": "Postgres on the private network; leave as is.",
+          "isOptional": false
+        },
+        "REDIS_HOST": {
+          "defaultValue": "${{Redis.RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "Redis on the private network; leave as is.",
+          "isOptional": false
+        },
+        "REDIS_PORT": {
+          "defaultValue": "6379",
+          "description": "Redis port; leave as is.",
+          "isOptional": false
+        },
+        "REDIS_PASSWORD": {
+          "defaultValue": "${{Redis.REDIS_PASSWORD}}",
+          "description": "Password from Redis; leave as is.",
+          "isOptional": false
+        },
+        "PORT": {
+          "defaultValue": "8080",
+          "description": "Port the site listens on; the public domain uses it. Leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": {
+          "defaultValue": "600",
+          "description": "Time for the first start to wait for the databases and prepare them.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time to finish open requests and the email being sent before a redeploy.",
+          "isOptional": false
+        }
+      }
+    },
+    "9f72e635-faac-4bc6-ad62-24e10d059575": {
+      "icon": "https://devicons.railway.com/i/postgresql.svg",
+      "name": "Postgres",
+      "build": {},
+      "source": {
+        "image": "postgres:17.12-alpine"
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "startCommand": "/bin/sh -c 'm=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); case \"$m\" in \"\"|max) m=8000000000;; esac; sb=$((m / 1048576 / 8)); [ $sb -gt 128 ] && sb=128; [ $sb -lt 32 ] && sb=32; exec docker-entrypoint.sh postgres -c shared_buffers=${sb}MB -c max_wal_size=256MB'"
+      },
+      "volumeMounts": {
+        "db6ec048-6265-40b8-bf96-d5df8fd00731": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "POSTGRES_USER": {
+          "defaultValue": "hievents",
+          "description": "Database user; leave as is.",
+          "isOptional": false
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database password. Set when the volume is empty; changing it here later doesn't change the database.",
+          "isOptional": false
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "hievents",
+          "description": "Database name; leave as is.",
+          "isOptional": false
+        },
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata",
+          "description": "Data directory on the volume; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_URL": {
+          "defaultValue": "postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}",
+          "description": "Connection URL on the private network; leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time for Postgres to shut down cleanly.",
+          "isOptional": false
+        }
+      }
+    },
+    "dac24e58-2860-4722-9099-d24499c7abea": {
+      "icon": "https://devicons.railway.com/i/redis.svg",
+      "name": "Redis",
+      "build": {},
+      "source": {
+        "image": "redis:8.2.13-alpine"
+      },
+      "deploy": {
+        "requiredMountPath": "/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "startCommand": "/bin/sh -c 'rm -rf /data/lost+found; exec docker-entrypoint.sh redis-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes --save \"\" --dir /data'"
+      },
+      "volumeMounts": {
+        "90ac2514-acee-4fef-ab18-5f09c7a785ac": {
+          "mountPath": "/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "REDIS_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated Redis password. Hi.Events reads it from here.",
+          "isOptional": false
+        },
+        "REDIS_URL": {
+          "defaultValue": "redis://default:${{REDIS_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:6379",
+          "description": "Connection URL on the private network; leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "30",
+          "description": "Time for Redis to write its data before it stops.",
+          "isOptional": false
+        }
+      }
+    }
+  }
+}
