@@ -31,9 +31,7 @@ RUN set -eux; \
 	grep -q '^a1c18450ecd16986ff9f31af070f959cd2529aab61d60c7859380a9e42e965dc ' /tmp/sum; rm /tmp/sum
 
 ENV HI_EVENTS_VERSION=2.2.0 \
-	PHP_OPCACHE_ENABLE_CLI=0 \
-	PHP_FPM_PM_CONTROL=ondemand \
-	PHP_FPM_PM_MAX_REQUESTS=500
+	PHP_OPCACHE_ENABLE_CLI=0
 
 ENTRYPOINT ["railway-entrypoint"]
 CMD []

@@ -177,7 +177,8 @@ sed -i 's/^worker_processes 2;/user www-data;\nworker_processes 2;/' /run/railwa
 su-exec www-data env HOME=/tmp php $app/artisan schedule:clear-cache --no-interaction >/dev/null 2>&1 ||
 	log "couldn't clear the old scheduler locks"
 
-(. /etc/entrypoint.d/5-fpm-pool-user.sh)
+# Railway's image unpacking can bring back files that a later layer deleted: the stock pool.
+rm -f /usr/local/etc/php-fpm.d/www.conf /usr/local/etc/php-fpm.d/docker.conf /usr/local/etc/php-fpm.d/zz-docker.conf
 stop_page
 log "starting Hi.Events $HI_EVENTS_VERSION at $url with up to $PHP_FPM_PM_MAX_CHILDREN PHP workers ($mem MB)"
 exec /usr/bin/supervisord -c /usr/local/share/railway/supervisord.conf
