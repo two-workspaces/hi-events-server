@@ -1,0 +1,183 @@
+#!/bin/bash
+# Start script for Hi.Events on Railway: checks the variables and the databases, upgrades the
+# tables and creates the first administrator before anyone can reach the site, then starts it.
+# Anything that would crash-loop shows a page saying what to fix, and the deploy stays up.
+set -uo pipefail
+log() { echo "railway: $*"; }
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+setup() { su-exec www-data env HOME=/tmp php -d display_errors=0 -d log_errors=0 /usr/local/share/railway/setup.php "$@" 2>&1; }
+
+app=/app/backend
+data=$app/storage/app
+page=
+placeholder() { stop_page; NOTICE_PENDING=1 railway-notice "$@" & page=$!; }
+stop_page() {
+	[ -n "$page" ] || return 0
+	kill "$page" 2>/dev/null
+	wait "$page" 2>/dev/null
+	page=
+	sleep 0.5 # the port must be free before anything else binds it
+}
+notice() { stop_page; exec railway-notice "$@"; }
+
+case "${PORT:-}" in '' | *[!0-9]*) export PORT=8080 ;; esac
+
+if ! awk -v d="$data" '$2 == d { found = 1 } END { exit !found }' /proc/self/mounts; then
+	notice "Attach a volume at $data" "Hi.Events keeps uploaded pictures and exports in <code>$data</code>, and this service has no volume there. Attach one with that mount path and redeploy."
+fi
+
+if ! [[ ${DATABASE_URL:-} =~ ^postgres(ql)?://[A-Za-z0-9._-]+:[A-Za-z0-9._-]+@[A-Za-z0-9._-]+(:[0-9]+)?/[A-Za-z0-9._-]+$ ]]; then
+	notice "Fix DATABASE_URL" "The service variable <b>DATABASE_URL</b> must look like <code>postgresql://user:password@host:5432/database</code>, with only letters, digits, dots, dashes and underscores in each part. The template sets it to <code>\${{Postgres.DATABASE_URL}}</code>. Set it back and redeploy."
+fi
+export DB_CONNECTION=pgsql REDIS_PORT=${REDIS_PORT:-6379}
+unset REDIS_URL
+for v in REDIS_HOST REDIS_PORT REDIS_PASSWORD; do
+	if [ -z "${!v:-}" ]; then
+		notice "Set $v" "The service variable <b>$v</b> is empty. The template takes it from the Redis service, for example <code>\${{Redis.REDIS_PASSWORD}}</code>. Set it back and redeploy."
+	fi
+done
+if ! [[ ${APP_KEY:-} =~ ^base64:[A-Za-z0-9+/]{43}=$ ]]; then
+	notice "Set APP_KEY" "The service variable <b>APP_KEY</b> must be <code>base64:</code> followed by 44 characters that end in <code>=</code>. Hi.Events encrypts stored secrets with it. Use the value the template generated, or make one with <code>echo \"base64:\$(openssl rand -base64 32)\"</code>, and redeploy."
+fi
+JWT_SECRET=${JWT_SECRET:-}
+if [ ${#JWT_SECRET} -lt 32 ]; then
+	notice "Set JWT_SECRET" "The service variable <b>JWT_SECRET</b> must be at least 32 characters long. It signs every sign-in. Use the value the template generated, or a long random one, and redeploy."
+fi
+
+# One address for everything: the pages, the API and the pictures.
+url=${APP_FRONTEND_URL:-}
+url=${url%/}
+[ "$url" != "https:/" ] && [ -n "$url" ] || url="https://${RAILWAY_PUBLIC_DOMAIN:-localhost}"
+if ! [[ $url =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+	notice "Fix APP_FRONTEND_URL" "The service variable <b>APP_FRONTEND_URL</b> (<code>$(esc "$url")</code>) must be the address of this service, such as <code>https://tickets.example.com</code>, with nothing after the domain. Links in emails and on tickets start with it. Change it and redeploy."
+fi
+export APP_FRONTEND_URL=$url APP_URL=$url/api APP_CDN_URL=$url/storage
+export VITE_FRONTEND_URL=$url VITE_API_URL_CLIENT=$url/api VITE_API_URL_SERVER=http://127.0.0.1:5679/api
+export VITE_APP_NAME=${VITE_APP_NAME:-Hi.Events}
+export APP_NAME=${APP_NAME:-$VITE_APP_NAME}
+export VITE_STRIPE_PUBLISHABLE_KEY=${STRIPE_PUBLIC_KEY:-}
+
+export ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com} ADMIN_NAME=${ADMIN_NAME:-Administrator}
+export DEFAULT_CURRENCY=${DEFAULT_CURRENCY:-USD} DEFAULT_TIMEZONE=${DEFAULT_TIMEZONE:-UTC}
+export DEFAULT_LANGUAGE=${DEFAULT_LANGUAGE:-en} ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+if ! [[ $ADMIN_EMAIL =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+	notice "Fix ADMIN_EMAIL" "The service variable <b>ADMIN_EMAIL</b> (<code>$(esc "$ADMIN_EMAIL")</code>) is not an email address. You sign in with it. Change it and redeploy."
+fi
+bytes=$(printf '%s' "$ADMIN_PASSWORD" | wc -c)
+if [ "$bytes" -lt 12 ] || [ "$bytes" -gt 72 ]; then
+	notice "Set ADMIN_PASSWORD" "The service variable <b>ADMIN_PASSWORD</b> must be 12 to 72 characters long. It is the password of the administrator <code>$(esc "$ADMIN_EMAIL")</code>. Set a long one and redeploy."
+fi
+
+export APP_ENV=production APP_DEBUG=false
+export APP_DISABLE_REGISTRATION=${APP_DISABLE_REGISTRATION:-true} APP_SAAS_MODE_ENABLED=${APP_SAAS_MODE_ENABLED:-false}
+export APP_SAAS_STRIPE_APPLICATION_FEE_PERCENT=${APP_SAAS_STRIPE_APPLICATION_FEE_PERCENT:-0}
+export QUEUE_CONNECTION=redis WEBHOOK_QUEUE_NAME=webhook-queue CACHE_DRIVER=${CACHE_DRIVER:-redis}
+export FILESYSTEM_PUBLIC_DISK=${FILESYSTEM_PUBLIC_DISK:-public} FILESYSTEM_PRIVATE_DISK=${FILESYSTEM_PRIVATE_DISK:-local}
+# nginx in this container is the only proxy PHP sees, and it passes on just the visitor.
+export APP_TRUSTED_PROXIES='*'
+APP_SSR_SHARED_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+export APP_SSR_SHARED_SECRET
+# Mail to "log" is dropped below the level that is logged: tickets and reset links would
+# otherwise be readable in the deploy's logs.
+export LOG_CHANNEL=${LOG_CHANNEL:-stderr} LOG_LEVEL=${LOG_LEVEL:-warning}
+export MAIL_MAILER=${MAIL_MAILER:-log} MAIL_FROM_NAME=${MAIL_FROM_NAME:-$VITE_APP_NAME}
+export MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-$ADMIN_EMAIL}
+case $MAIL_MAILER in
+log | smtp | postmark | ses) ;;
+*) notice "Fix MAIL_MAILER" "The service variable <b>MAIL_MAILER</b> (<code>$(esc "$MAIL_MAILER")</code>) must be <code>log</code> (no email), <code>smtp</code>, <code>postmark</code> or <code>ses</code>. Change it and redeploy." ;;
+esac
+
+# A Railway volume belongs to root.
+mkdir -p $data/public
+find $data -path $data/lost+found -prune -o ! -user www-data -exec chown -h www-data:www-data {} +
+
+waiting() {
+	printf '%s' "$1 at <code>$(esc "$2")</code> doesn't answer yet. On a first deploy this takes a minute. If it lasts, check that the $1 service is running and that <b>$3</b> points to its private address. Hi.Events starts by itself once $1 answers.<script>setTimeout(()=>location.reload(),15000)</script>"
+}
+# wait_for STEP NAME HOST VARIABLES: on a first deploy the databases may still be starting.
+# A refused password gets a page that stays until the variables are fixed.
+wait_for() {
+	local i=0 rc
+	while :; do
+		state=$(setup "$1")
+		rc=$?
+		[ $rc = 0 ] && return
+		if [ $rc = 2 ]; then
+			notice "$2 refused the sign-in" "$2 at <code>$(esc "$3")</code> answered: <code>$(esc "$state")</code>. Check <b>$4</b> against the $2 service's variables, then redeploy."
+		fi
+		[ $((i % 12)) = 0 ] && log "waiting for $2 at $3: $state"
+		[ $i = 2 ] && placeholder "Waiting for $2" "$(waiting "$2" "$3" "$4")"
+		# Railway shows only a deploy that passes its health check, so before the check gives up
+		# the page starts passing it: otherwise nobody would ever see what is wrong.
+		if [ $SECONDS -gt "${DATABASE_WAIT_SECONDS:-420}" ] && [ -e /tmp/railway-notice/pending ]; then
+			stop_page
+			railway-notice "Waiting for $2" "$(waiting "$2" "$3" "$4")" &
+			page=$!
+		fi
+		i=$((i + 1))
+		sleep 5
+	done
+}
+dbhost=${DATABASE_URL#*@}
+dbhost=${dbhost%%[:/]*}
+wait_for redis Redis "$REDIS_HOST" "REDIS_HOST</b> and <b>REDIS_PASSWORD"
+wait_for check Postgres "$dbhost" DATABASE_URL
+
+case $state in
+newer) notice "This Hi.Events is older than its database" "A later version has already changed the database, so this image leaves it alone. Deploy the later version again, or restore a backup from before that upgrade." ;;
+foreign) notice "This database holds something else" "The database has tables that aren't from Hi.Events, so nothing was changed. Point <b>DATABASE_URL</b> at an empty database, or at the one Hi.Events used, and redeploy." ;;
+installed) ;;
+*)
+	if [[ $state != installed* ]] && ! out=$(setup settings); then
+		notice "Fix ${out%%|*}" "The service variable <b>$(esc "${out%%|*}")</b> has a value Hi.Events can't use. $(esc "${out#*|}"). Change it and redeploy: the first start then goes on."
+	fi
+	placeholder "Preparing the database" "This takes less than a minute. This page reloads itself.<script>setTimeout(()=>location.reload(),10000)</script>"
+	log "preparing the database ($state)"
+	if ! out=$(setup migrate); then
+		notice "The database could not be prepared" "<code>$(esc "$(printf '%s' "$out" | tail -n 5)")</code><br>Fix the cause and redeploy: it picks up where it stopped."
+	fi
+	if [[ $state != installed* ]]; then
+		if ! out=$(setup admin); then
+			notice "The administrator could not be created" "<code>$(esc "$(printf '%s' "$out" | tail -n 5)")</code><br>Fix the cause and redeploy."
+		fi
+		log "sign in as $ADMIN_EMAIL with ADMIN_PASSWORD"
+	fi
+	;;
+esac
+out=$(setup password)
+[ -z "$out" ] || log "$out"
+unset ADMIN_PASSWORD
+
+# Memory this service may use, in MB. A Railway replica that runs as a VM has no cgroup limit
+# on some boots and starts with about half its limit as RAM, so anything small counts as 0.5 GB.
+limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+if [[ $limit =~ ^[0-9]+$ ]] && [ "$limit" -lt $((1 << 40)) ]; then
+	mem=$((limit / 1048576))
+else
+	mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+	[ "$mem" -ge 900 ] || mem=476
+fi
+workers=$(((mem - 260) / 60))
+export PHP_FPM_PM_MAX_CHILDREN=${PHP_FPM_WORKERS:-$((workers < 3 ? 3 : workers > 20 ? 20 : workers))}
+[[ $PHP_FPM_PM_MAX_CHILDREN =~ ^[1-9][0-9]*$ ]] || export PHP_FPM_PM_MAX_CHILDREN=6
+if [ -z "${NODE_OPTIONS:-}" ]; then
+	heap=$((mem / 4))
+	export NODE_OPTIONS="--max-old-space-size=$((heap < 112 ? 112 : heap > 768 ? 768 : heap))"
+fi
+
+host=${url#*://}
+sed -e "s/@PORT@/$PORT/g" -e "s/@SCHEME@/${url%%:*}/" -e "s/@HOST@/$host/" \
+	/usr/local/share/railway/nginx.conf >/run/railway-nginx.conf
+# nginx keeps large uploads in here while they arrive.
+chown -R www-data /var/lib/nginx 2>/dev/null
+sed -i 's/^worker_processes 2;/user www-data;\nworker_processes 2;/' /run/railway-nginx.conf
+/usr/sbin/nginx -t -q -c /run/railway-nginx.conf || exit 1
+
+# A task cut off by a restart leaves its lock in Redis, and that would hold it back for a day.
+su-exec www-data env HOME=/tmp php $app/artisan schedule:clear-cache --no-interaction >/dev/null 2>&1 ||
+	log "couldn't clear the old scheduler locks"
+
+(. /etc/entrypoint.d/5-fpm-pool-user.sh)
+stop_page
+log "starting Hi.Events $HI_EVENTS_VERSION at $url with up to $PHP_FPM_PM_MAX_CHILDREN PHP workers ($mem MB)"
+exec /usr/bin/supervisord -c /usr/local/share/railway/supervisord.conf
