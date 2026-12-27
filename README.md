@@ -58,7 +58,9 @@ Inviting a colleague and resetting a forgotten password both need email.
 
 **Backups.** Use [volume backups](https://docs.railway.com/volumes/backups) for the Postgres and Hi.Events volumes. Take one before an update: Hi.Events can't go back to an older version once the database is upgraded.
 
-**Memory.** @MEMORY@
+**Memory.** The three services together use about 0.35 GB when quiet and 0.45 to 0.6 GB while tickets are selling. Railway charges about $10 per GB a month, so expect roughly $4 to $6. It also runs with each service held to 0.5 GB: in our test, 96 orders in 40 seconds went through without an error.
+
+**Many buyers on one network.** Hi.Events accepts 180 requests and 60 new orders a minute from one internet address. If a crowd buys over the same Wi-Fi, raise `APP_API_RATE_LIMIT_PER_MINUTE` and `APP_PUBLIC_ORDER_RATE_LIMIT_PER_MINUTE` for that day.
 
 ## Why Deploy Hi.Events on Railway?
 

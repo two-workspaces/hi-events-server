@@ -6,7 +6,7 @@
       "name": "Hi.Events",
       "build": {},
       "source": {
-        "image": "ghcr.io/two-workspaces/hi-events-server:8af90c9"
+        "image": "ghcr.io/two-workspaces/hi-events-server:3458cc3"
       },
       "deploy": {
         "startCommand": null,
